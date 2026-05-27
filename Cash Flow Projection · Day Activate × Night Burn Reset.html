@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cash Flow Projection · Day Activate × Night Burn Reset</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Space+Grotesk:wght@400;600;700&display=swap" rel="stylesheet"/>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{background:#0d1117;color:#e6edf3;font-family:'IBM Plex Mono',monospace}
+    ::-webkit-scrollbar{width:6px;height:6px}
+    ::-webkit-scrollbar-track{background:#161b22}
+    ::-webkit-scrollbar-thumb{background:#30363d;border-radius:3px}
+    button{font-family:'IBM Plex Mono',monospace;cursor:pointer}
+    table{border-collapse:collapse;width:100%}
+    th,td{padding:7px 10px;white-space:nowrap}
+    .tag{display:inline-block;font-size:9px;font-weight:700;padding:1px 7px;border-radius:4px;letter-spacing:.5px}
+    .kpi{background:#161b22;border-radius:9px;padding:11px 14px;flex:1;min-width:110px}
+    .kpi-label{font-size:9px;text-transform:uppercase;letter-spacing:1px;color:#7d8590;margin-bottom:4px}
+    .kpi-value{font-size:17px;font-weight:700;font-family:'Space Grotesk',sans-serif;line-height:1.1;margin-bottom:2px}
+    .kpi-sub{font-size:9px;color:#7d8590}
+    .card{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:13px 17px;margin-bottom:16px}
+    .scroll-x{overflow-x:auto}
+    thead tr{background:#0d1117}
+    th{color:#7d8590;font-weight:600;font-size:8.5px;text-transform:uppercase;letter-spacing:.3px;border-bottom:1px solid #21262d;text-align:right}
+    th:first-child,th:nth-child(2){text-align:left}
+    td{font-size:10px;border-top:1px solid #21262d;background:#161b22}
+    tr:nth-child(even) td{background:#0d1117}
+    tfoot td{border-top:2px solid #30363d;background:#0d1117;font-weight:700;font-size:11px}
+    .btn{padding:7px 16px;border-radius:7px;font-size:10px;transition:all .2s;border:1px solid #30363d;background:transparent;color:#7d8590}
+    .sc-btn{flex:1;padding:11px 16px;border-radius:9px;text-align:left;border:1.5px solid #30363d;background:transparent;transition:all .2s}
+    .section-title{font-size:9px;text-transform:uppercase;letter-spacing:1.5px;color:#7d8590;margin-bottom:11px}
+    .dot{width:6px;height:6px;border-radius:50%;background:#3fb950;box-shadow:0 0 7px #3fb950;display:inline-block}
+    .flex{display:flex;gap:10px;flex-wrap:wrap}
+    .ref-line-val{fill:#58a6ff;font-size:9px}
+  </style>
+</head>
+<body>
+<div id="app" style="padding:22px 18px;min-height:100vh"></div>
+
+<script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js" crossorigin></script>
+
+<script>
+// ── constants
+const AOV=500,COGS_ORD=100,SHIP=10,OEM=100000,INIT=1000,REORDER_COST=100000,REORDER_QTY=1000,THRESH=300,SALARY=8000,OFFICE=3000,DIR=0.20;
+const MO=["M1","M2","M3","M4","M5","M6","M7","M8","M9","M10","M11","M12"];
+const RAW={
+  s1:MO.map(()=>[15000,0]),
+  s2:MO.map(()=>[15000,15000]),
+  s3:[[15000,15000],[15000,30000],[16700,50000],[21700,65000],[26700,80000],[33300,100000],[40000,130000],[50000,160000],[60000,190000],[70000,220000],[80000,250000],[90000,280000]]
+};
+
+function build(raw,key){
+  let co=0,cr=0,co2=0,day=INIT,night=INIT;
+  return raw.map(([ads,rev],i)=>{
+    const isExp=i>=6,oem=i===0?OEM:0;
+    const ords=rev>0?Math.round(rev/AOV):0,ship=ords*SHIP,cogs=ords*COGS_ORD;
+    const pd=day-ords,pn=night-ords,nr=(pd<THRESH||pn<THRESH)&&i>0&&rev>0;
+    const reorder=nr?REORDER_COST:0;
+    if(nr){day+=REORDER_QTY;night+=REORDER_QTY;}
+    day=Math.max(0,day-ords);night=Math.max(0,night-ords);
+    const office=key==="s3"&&i>=5?OFFICE:0,salary=key==="s3"&&i>=5?SALARY:0;
+    const totalOut=oem+ads+ship+reorder+office+salary;
+    const netMo=rev-totalOut,netP=rev-cogs-ads-ship-salary-office;
+    const dirPool=netP>0?Math.round(netP*DIR):0,forInv=netP>0?Math.round(netP*0.80):0;
+    const roas=ads>0?+(rev/ads).toFixed(2):0;
+    co+=totalOut;cr+=rev;co2+=ords;
+    return{month:MO[i],phase:isExp?"Expansion":"Validation",ads,oem,ship,reorder,office,salary,cogs,totalOut,rev,ords,roas,netMo,netP,dirPool,forInv,cumRev:cr,cumOut:co,cumOrds:co2,pnl:cr-co,dayStock:day,nightStock:night,needReord:nr};
+  });
+}
+
+const SC={
+  s1:{key:"s1",emoji:"⛔",label:"Phase 1",tag:"1:0 ROAS",sub:"Zero sales · absolute worst",color:"#f85149",data:build(RAW.s1,"s1")},
+  s2:{key:"s2",emoji:"⚠️",label:"Phase 2",tag:"1:1 ROAS",sub:"30 orders/mo · still net negative",color:"#f0883e",data:build(RAW.s2,"s2")},
+  s3:{key:"s3",emoji:"✅",label:"Phase 3",tag:"1:3 ROAS",sub:"RM100K by M6 · scale to RM280K",color:"#3fb950",data:build(RAW.s3,"s3")}
+};
+
+function fmtRM(v){if(v==null)return"—";const n=Math.abs(v),s=v<0?"-":"";if(n>=1e6)return`${s}RM${(n/1e6).toFixed(2)}M`;if(n>=1000)return`${s}RM${(n/1000).toFixed(1)}K`;return`${s}RM${n}`;}
+function fmtF(v){const n=Math.abs(v),s=v<0?"-":v>0?"+":"";return`${s}RM${n.toLocaleString()}`;}
+function tag(label,color,bg){return`<span class="tag" style="background:${bg||color+'22'};color:${color}">${label}</span>`;}
+function kpi(label,value,sub,color){return`<div class="kpi" style="border:1px solid ${color}44"><div class="kpi-label">${label}</div><div class="kpi-value" style="color:${color}">${value}</div>${sub?`<div class="kpi-sub">${sub}</div>`:""}</div>`;}
+
+// ── state
+let TAB="s3",VIEW="cashflow";
+
+function render(){
+  const sc=SC[TAB],d=sc.data,last=d[11];
+  const breakEven=d.find(r=>r.pnl>=0),trigger=d.find(r=>r.roas>=3);
+  const totalDir=d.reduce((s,r)=>s+r.dirPool,0);
+
+  // comparison cards
+  const cards=Object.values(SC).map(s=>{
+    const l=s.data[11],be=s.data.find(r=>r.pnl>=0),pool=s.data.reduce((a,r)=>a+r.dirPool,0);
+    const act=TAB===s.key;
+    return`<div onclick="setTab('${s.key}')" style="flex:1;min-width:150px;background:${act?s.color+'12':'#0d1117'};border:1.5px solid ${act?s.color:'#30363d'};border-radius:9px;padding:11px 13px;cursor:pointer">
+      <div style="color:${s.color};font-size:10px;font-weight:700;margin-bottom:7px">${s.emoji} ${s.label} · ${s.tag}</div>
+      ${[["Total Orders",l.cumOrds.toLocaleString(),"#58a6ff"],["Total Sales",fmtRM(l.cumRev),"#3fb950"],["Total Out",fmtRM(l.cumOut),"#f85149"],["Dir Pool Acc.",pool>0?`RM${pool.toLocaleString()}`:"—","#bc8cff"],["Net P&L",fmtF(l.pnl),l.pnl>=0?"#3fb950":"#f85149"],["Break-even",be?be.month:"N/A","#58a6ff"]].map(([k,v,c])=>`<div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:3px"><span style="color:#7d8590">${k}</span><span style="color:${c};font-weight:700">${v}</span></div>`).join("")}
+    </div>`;
+  }).join("");
+
+  // cash flow table rows
+  const rows=d.map((r,i)=>{
+    const isExp=r.phase==="Expansion",isStart=i===6;
+    const rc=r.roas>=3?"#3fb950":r.roas>=1?"#f0883e":"#f85149";
+    const other=r.oem+r.reorder;
+    const bt=isStart?"border-top:2px solid #58a6ff":"";
+    return`<tr style="${bt}">
+      <td style="color:#e6edf3;font-weight:700;text-align:left">${r.month}</td>
+      <td style="text-align:left">${tag(r.phase,isExp?"#58a6ff":"#f0883e")}${r.needReord?" "+tag("RESTOCK","#bc8cff"):""}</td>
+      <td style="color:#f0883e;text-align:right">RM${r.ads.toLocaleString()}</td>
+      <td style="color:#e6edf3;font-weight:700;text-align:right">${r.ords||"—"}</td>
+      <td style="color:#3fb950;font-weight:700;text-align:right">${r.rev>0?"RM"+r.rev.toLocaleString():"—"}</td>
+      <td style="text-align:right"><span style="color:${rc};font-weight:700;background:${rc}22;padding:1px 6px;border-radius:4px">${r.rev===0?"N/A":r.roas+"×"}</span></td>
+      <td style="color:${r.rev>0?"#3fb950":"#3a3f47"};text-align:right">${r.rev>0?"RM"+Math.round(r.rev*.8).toLocaleString():"—"}</td>
+      <td style="color:${r.ship>0?"#d29922":"#3a3f47"};text-align:right">${r.ship>0?"RM"+r.ship:"—"}</td>
+      <td style="color:${r.office>0?"#3fb950":"#3a3f47"};text-align:right">${r.office>0?"RM"+r.office:"—"}</td>
+      <td style="color:${r.salary>0?"#58a6ff":"#3a3f47"};text-align:right">${r.salary>0?"RM"+r.salary:"—"}</td>
+      <td style="color:${other>0?"#bc8cff":"#3a3f47"};text-align:right">${other>0?"RM"+other.toLocaleString():"—"}</td>
+      <td style="color:#f85149;font-weight:600;text-align:right">RM${r.totalOut.toLocaleString()}</td>
+      <td style="color:${r.netMo>=0?"#3fb950":"#f85149"};font-weight:700;text-align:right">${r.netMo>=0?"+":""}${fmtRM(r.netMo)}</td>
+      <td style="color:${r.netP>=0?"#3fb950":"#f85149"};text-align:right">${r.netP>=0?"+":""}${fmtRM(r.netP)}</td>
+      <td style="color:${r.dirPool>0?"#bc8cff":"#3a3f47"};font-weight:700;text-align:right">${r.dirPool>0?"RM"+r.dirPool.toLocaleString():"—"}</td>
+      <td style="color:${r.forInv>0?"#58a6ff":"#3a3f47"};text-align:right">${r.forInv>0?"RM"+r.forInv.toLocaleString():"—"}</td>
+      <td style="color:#58a6ff;font-weight:600;text-align:right">${fmtRM(r.cumRev)}</td>
+      <td style="color:${r.pnl>=0?"#3fb950":"#f85149"};font-weight:700;text-align:right">${r.pnl>=0?"+":""}${fmtRM(r.pnl)}</td>
+    </tr>`;
+  }).join("");
+
+  // inventory rows
+  const invRows=d.map((r,i)=>{
+    const total=r.dayStock+r.nightStock;
+    const sc2=total>1200?"#3fb950":total>600?"#d29922":"#f85149";
+    const sl=total>1200?"Healthy":total>600?"Monitor":"Low!";
+    return`<tr style="${i===6?"border-top:2px solid #58a6ff":""}">
+      <td style="color:#e6edf3;font-weight:700;text-align:left">${r.month}</td>
+      <td style="text-align:left">${tag(r.phase,r.phase==="Expansion"?"#58a6ff":"#f0883e")}</td>
+      <td style="color:#e6edf3;font-weight:700;text-align:right">${r.ords||"—"}</td>
+      <td style="color:${r.ords>0?"#f0883e":"#3a3f47"};text-align:right">${r.ords||"—"}</td>
+      <td style="color:${r.ords>0?"#bc8cff":"#3a3f47"};text-align:right">${r.ords||"—"}</td>
+      <td style="color:${r.dayStock<300?"#f85149":r.dayStock<600?"#d29922":"#e6edf3"};font-weight:700;text-align:right">${r.dayStock}</td>
+      <td style="color:${r.nightStock<300?"#f85149":r.nightStock<600?"#d29922":"#e6edf3"};font-weight:700;text-align:right">${r.nightStock}</td>
+      <td style="color:#e6edf3;font-weight:600;text-align:right">${total.toLocaleString()}</td>
+      <td style="color:#58a6ff;font-weight:600;text-align:right">${r.cumOrds.toLocaleString()}</td>
+      <td style="text-align:center">${r.needReord?tag("RESTOCK RM100K","#bc8cff"):'<span style="color:#3a3f47;font-size:9px">—</span>'}</td>
+      <td style="color:${r.reorder>0?"#bc8cff":"#3a3f47"};text-align:right">${r.reorder>0?"RM"+r.reorder.toLocaleString():"—"}</td>
+      <td style="text-align:center">${tag(sl,sc2)}</td>
+    </tr>`;
+  }).join("");
+
+  document.getElementById("app").innerHTML=`
+    <!-- header -->
+    <div style="margin-bottom:18px">
+      <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+        <span class="dot"></span>
+        <span style="color:#7d8590;font-size:9px;letter-spacing:2px;text-transform:uppercase">Cash Flow Projection · 12 Months · Confidential</span>
+      </div>
+      <h1 style="font-family:'Space Grotesk',sans-serif;font-size:21px;font-weight:700;margin-bottom:2px">Day Activate × Night Burn Reset</h1>
+      <p style="color:#7d8590;font-size:10px">AOV RM500 · Cost RM50/box · 80% Gross Margin · Shipping RM10/order · OEM RM100K · Dir Pool 20%</p>
+    </div>
+
+    <!-- phase 2 ref -->
+    <div class="card" style="border-color:#f0883e44">
+      <div style="color:#f0883e;font-size:9px;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:10px">⚠️ Phase 2 Reference · 1:1 ROAS · Orders & Boxes Per Month</div>
+      <div class="flex">
+        ${[{rev:"RM12,000",ords:24,mo:Math.floor(2000/48)},{rev:"RM15,000",ords:30,mo:Math.floor(2000/60)}].map(r=>`
+        <div style="flex:1;min-width:160px;background:#0d1117;border-radius:8px;padding:10px 14px;border:1px solid #30363d">
+          <div style="color:#f0883e;font-weight:700;font-family:'Space Grotesk',sans-serif;font-size:13px;margin-bottom:8px">${r.rev}/month</div>
+          ${[["Orders/month",`${r.ords} orders`,"#e6edf3"],["Day Activate",`${r.ords} boxes`,"#f0883e"],["Night Burn Reset",`${r.ords} boxes`,"#bc8cff"],["Total boxes",`${r.ords*2} boxes/mo`,"#e6edf3"],["Stock lasts",`~${r.mo} months`,"#3fb950"]].map(([k,v,c])=>`<div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:3px"><span style="color:#7d8590">${k}</span><span style="color:${c};font-weight:600">${v}</span></div>`).join("")}
+        </div>`).join("")}
+        <div style="flex:1;min-width:160px;background:#0d1117;border-radius:8px;padding:10px 14px;border:1px solid #30363d">
+          <div style="color:#7d8590;font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Key Note</div>
+          <div style="color:#7d8590;font-size:10px;line-height:1.7">At 1:1 ROAS net profit is <span style="color:#f85149">negative</span> — no Director Pool.<br>Stock lasts <span style="color:#3fb950">33–41 months</span> at this rate.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- comparison -->
+    <div class="card">
+      <div class="section-title">Month 12 · Outcome Comparison · Click to Switch</div>
+      <div class="flex">${cards}</div>
+    </div>
+
+    <!-- kpis -->
+    <div class="flex" style="margin-bottom:14px">
+      ${kpi("Total Orders",last.cumOrds.toLocaleString(),"cumulative 12mo","#58a6ff")}
+      ${kpi("Total Revenue",fmtRM(last.cumRev),`RM${Math.round(last.cumRev/12/1000)}K avg/mo`,"#3fb950")}
+      ${kpi("M12 Monthly Rev",fmtRM(last.rev),`${last.ords} orders · ${last.roas}× ROAS`,last.roas>=3?"#3fb950":last.roas>=1?"#f0883e":"#f85149")}
+      ${kpi("Dir Pool (12M)",totalDir>0?`RM${totalDir.toLocaleString()}`:"RM0","TF + Gateyen · 20%","#bc8cff")}
+      ${kpi("Net P&L M12",fmtF(last.pnl),breakEven?`Break-even ${breakEven.month}`:"No break-even",last.pnl>=0?"#3fb950":"#f85149")}
+    </div>
+
+    <!-- chart placeholder -->
+    <div id="chart-container" class="card" style="height:260px;display:flex;align-items:center;justify-content:center">
+      <div id="recharts-root" style="width:100%;height:240px"></div>
+    </div>
+
+    <!-- table tabs -->
+    <div style="display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap">
+      <button class="btn" onclick="setView('cashflow')" id="btn-cashflow">💰 Cash Flow</button>
+      <button class="btn" onclick="setView('inventory')" id="btn-inventory">📦 Inventory Tracker</button>
+      <div style="margin-left:auto;color:#7d8590;font-size:10px">${sc.emoji} ${sc.label} · ${sc.sub}</div>
+    </div>
+
+    <!-- cash flow table -->
+    <div id="view-cashflow" class="card" style="overflow:hidden;padding:0">
+      <div style="padding:10px 16px;border-bottom:1px solid #30363d;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:13px">Monthly Cash Flow · Every Month</span>
+        ${TAB==="s3"?tag("Salary + Office from M6 · Dir Pool 20% monthly","#bc8cff"):""}
+      </div>
+      <div class="scroll-x">
+        <table>
+          <thead><tr>
+            <th style="text-align:left">Month</th><th style="text-align:left">Phase</th>
+            <th>Ads</th><th>Orders/mo</th><th>Revenue</th><th>ROAS</th>
+            <th>Gross Profit</th><th>Shipping</th><th>Office Rent</th><th>Salary</th>
+            <th>OEM/Restock</th><th>Total Out</th><th>Net Mo. CF</th><th>Net Profit</th>
+            <th>Dir Pool 20%</th><th>→ Inv. Recov.</th><th>Total Sales</th><th>Cum. P&L</th>
+          </tr></thead>
+          <tbody>${rows}</tbody>
+          <tfoot><tr>
+            <td colspan="2" style="text-align:left">TOTAL</td>
+            <td style="color:#f0883e;text-align:right">${fmtRM(d.reduce((s,r)=>s+r.ads,0))}</td>
+            <td style="color:#e6edf3;text-align:right">${last.cumOrds.toLocaleString()}</td>
+            <td style="color:#3fb950;text-align:right">${fmtRM(last.cumRev)}</td>
+            <td colspan="7" style="color:#7d8590;text-align:right">—</td>
+            <td style="color:#f85149;text-align:right">${fmtRM(last.cumOut)}</td>
+            <td></td><td></td>
+            <td style="color:#bc8cff;text-align:right">RM${totalDir.toLocaleString()}</td>
+            <td></td>
+            <td style="color:#58a6ff;text-align:right">${fmtRM(last.cumRev)}</td>
+            <td style="color:${last.pnl>=0?"#3fb950":"#f85149"};text-align:right">${fmtF(last.pnl)}</td>
+          </tr></tfoot>
+        </table>
+      </div>
+    </div>
+
+    <!-- inventory table -->
+    <div id="view-inventory" class="card" style="overflow:hidden;padding:0;display:none">
+      <div style="padding:10px 16px;border-bottom:1px solid #30363d;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <span style="font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:13px">📦 Inventory Tracker · Per Month</span>
+        <span style="color:#7d8590;font-size:10px">Start: 1,000 Day + 1,000 Night · Reorder &lt;300 = RM100K</span>
+      </div>
+      <div class="scroll-x">
+        <table>
+          <thead><tr>
+            <th style="text-align:left">Month</th><th style="text-align:left">Phase</th>
+            <th>Orders</th><th>Day Used</th><th>Night Used</th>
+            <th>Day Stock</th><th>Night Stock</th><th>Total Stock</th>
+            <th>Cum. Orders</th><th style="text-align:center">Reorder?</th><th>Reorder Cost</th><th style="text-align:center">Status</th>
+          </tr></thead>
+          <tbody>${invRows}</tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- dir pool note -->
+    <div class="card" style="border-color:#bc8cff44;margin-top:16px">
+      <div style="color:#bc8cff;font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Director Pool · 20% · Distributed Monthly</div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:10px;color:#7d8590;line-height:1.8">
+        <div><span style="color:#e6edf3">Rate: </span>20% of monthly net profit</div>
+        <div><span style="color:#e6edf3">Recipients: </span>TF 50% + Gateyen 50%</div>
+        <div><span style="color:#e6edf3">Frequency: </span>Distributed monthly</div>
+        <div><span style="color:#e6edf3">Remaining 80%: </span>Goes toward investor recovery</div>
+        <div><span style="color:#e6edf3">Phase 1 & 2: </span>No pool — no net profit</div>
+      </div>
+    </div>
+
+    <!-- assumptions -->
+    <div class="card" style="margin-top:0">
+      <div style="color:#7d8590;font-size:9px;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px">Assumptions</div>
+      <div style="display:flex;flex-wrap:wrap;gap:3px 22px;font-size:10px;line-height:2">
+        ${[["AOV","RM500 · 1-month supply"],["COGS/order","RM100 (2 boxes × RM50) · 80% margin"],["OEM","RM100K one-time at M1 · 2,000 boxes"],["Ads","RM15,000/month (M1–M6 fixed)"],["Salary","CEO+COO RM8K/mo · starts M6"],["Office Rent","RM3,000/mo · starts M6 onwards"],["Reorder","RM100K · triggers when stock < 300/product"],["Dir Pool","20% net profit · TF+Gateyen · monthly"],["Expansion Fund","RM1M · unlocked post-M6 · amplifier only"]].map(([k,v])=>`<div><span style="color:#7d8590">${k}: </span><span style="color:#e6edf3">${v}</span></div>`).join("")}
+      </div>
+    </div>
+  `;
+
+  // update tab buttons
+  document.querySelectorAll(".sc-btn").forEach(b=>{
+    const k=b.dataset.key,s=SC[k],act=TAB===k;
+    b.style.borderColor=act?s.color:"#30363d";
+    b.style.background=act?s.color+"15":"transparent";
+    b.style.color=act?s.color:"#7d8590";
+  });
+
+  // update view buttons
+  ["cashflow","inventory"].forEach(v=>{
+    const btn=document.getElementById("btn-"+v);
+    const active=VIEW===v;
+    btn.style.borderColor=active?SC[TAB].color:"#30363d";
+    btn.style.background=active?SC[TAB].color+"18":"transparent";
+    btn.style.color=active?SC[TAB].color:"#7d8590";
+    document.getElementById("view-"+v).style.display=active?"block":"none";
+  });
+
+  // render chart
+  renderChart(d,trigger);
+}
+
+function renderChart(d,trigger){
+  const {createElement:ce,useState}=React;
+  const {ComposedChart,Bar,Line,XAxis,YAxis,CartesianGrid,Tooltip,ResponsiveContainer,ReferenceLine,Legend}=Recharts;
+
+  const Tip=({active,payload,label})=>{
+    if(!active||!payload?.length)return null;
+    const r=payload[0]?.payload;
+    return ce("div",{style:{background:"#0d1117",border:"1px solid #30363d",borderRadius:8,padding:"12px 15px",fontFamily:"monospace",fontSize:11,minWidth:200}},
+      ce("div",{style:{color:"#58a6ff",fontWeight:700,marginBottom:7}},`${label} · ${r?.phase}`),
+      ce("div",{style:{color:"#7d8590",marginBottom:5}},`Orders: `,ce("b",{style:{color:"#e6edf3"}},`${r?.ords}/mo`),` ROAS: `,ce("b",{style:{color:r?.roas>=3?"#3fb950":r?.roas>=1?"#f0883e":"#f85149"}},`${r?.roas}×`)),
+      ...payload.map((p,i)=>ce("div",{key:i,style:{color:p.color,marginBottom:2}},`${p.name}: `,ce("span",{style:{color:"#e6edf3"}},fmtRM(p.value))))
+    );
+  };
+
+  const Chart=()=>ce(ResponsiveContainer,{width:"100%",height:220},
+    ce(ComposedChart,{data:d,margin:{top:4,right:12,left:4,bottom:0}},
+      ce(CartesianGrid,{strokeDasharray:"3 3",stroke:"#21262d"}),
+      ce(XAxis,{dataKey:"month",tick:{fill:"#7d8590",fontSize:10},axisLine:false,tickLine:false}),
+      ce(YAxis,{tickFormatter:v=>fmtRM(v),tick:{fill:"#7d8590",fontSize:9},axisLine:false,tickLine:false}),
+      ce(Tooltip,{content:ce(Tip,null)}),
+      TAB==="s3"&&ce(ReferenceLine,{x:"M6",stroke:"#58a6ff",strokeDasharray:"4 2",label:{value:"100K ✓",fill:"#58a6ff",fontSize:9,position:"insideTopRight"}}),
+      TAB==="s3"&&trigger&&ce(ReferenceLine,{x:trigger.month,stroke:"#3fb950",strokeDasharray:"4 2",label:{value:"1:3 hit",fill:"#3fb950",fontSize:9,position:"insideTopLeft"}}),
+      ce(Bar,{dataKey:"oem",name:"OEM",stackId:"o",fill:"#f85149",opacity:.9}),
+      ce(Bar,{dataKey:"ads",name:"Ads",stackId:"o",fill:"#f0883e",opacity:.9}),
+      ce(Bar,{dataKey:"ship",name:"Shipping",stackId:"o",fill:"#d29922",opacity:.85}),
+      ce(Bar,{dataKey:"reorder",name:"Restock",stackId:"o",fill:"#bc8cff",opacity:.85}),
+      ce(Bar,{dataKey:"salary",name:"Salary",stackId:"o",fill:"#58a6ff",opacity:.85}),
+      ce(Bar,{dataKey:"office",name:"Office",stackId:"o",fill:"#3fb950",opacity:.7,radius:[3,3,0,0]}),
+      ce(Line,{type:"monotone",dataKey:"rev",name:"Revenue",stroke:"#3fb950",strokeWidth:2.5,dot:{fill:"#3fb950",r:3}}),
+      ce(Legend,{wrapperStyle:{fontSize:10,color:"#7d8590",paddingTop:8}})
+    )
+  );
+
+  const root2=ReactDOM.createRoot(document.getElementById("recharts-root"));
+  root2.render(ce(Chart,null));
+}
+
+function setTab(k){TAB=k;render();}
+function setView(v){VIEW=v;render();}
+
+window.setTab=setTab;
+window.setView=setView;
+render();
+</script>
+</body>
+</html>
